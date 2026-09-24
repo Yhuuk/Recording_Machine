@@ -59,6 +59,10 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define Yellow_LED_Pin GPIO_PIN_13
 #define Yellow_LED_GPIO_Port GPIOC
+#define OLED_SCL_Pin GPIO_PIN_0
+#define OLED_SCL_GPIO_Port GPIOB
+#define OLED_SDA_Pin GPIO_PIN_1
+#define OLED_SDA_GPIO_Port GPIOB
 #define AMOLED_CS_Pin GPIO_PIN_6
 #define AMOLED_CS_GPIO_Port GPIOB
 #define AMOLED_RS_Pin GPIO_PIN_7

@@ -18,10 +18,13 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "spi.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "oled.h"
+#include "stm32f4xx_hal_gpio.h"
 
 /* USER CODE END Includes */
 
@@ -65,6 +68,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
+  uint32_t heartbeat = 0U;
 
   /* USER CODE END 1 */
 
@@ -86,9 +90,17 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_SPI1_Init();
   /* USER CODE BEGIN 2 */
 
-  HAL_GPIO_WritePin(Yellow_LED_GPIO_Port, Yellow_LED_Pin, GPIO_PIN_RESET); // 
+  OLED_Init();
+
+  OLED_ShowString(1U, 1U, "OLED I2C OK");
+  OLED_ShowString(2U, 1U, "SCL:PB0");
+  OLED_ShowString(3U, 1U, "SDA:PB1");
+  OLED_ShowString(4U, 1U, "RUN:");
+
+  HAL_GPIO_WritePin(Yellow_LED_GPIO_Port,Yellow_LED_Pin,GPIO_PIN_RESET);
 
   /* USER CODE END 2 */
 
@@ -99,6 +111,10 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
+    // HAL_GPIO_TogglePin(Yellow_LED_GPIO_Port, Yellow_LED_Pin);
+    OLED_ShowNum(4U, 5U, heartbeat, 6U);
+    ++heartbeat;
+    HAL_Delay(1000U);
   }
   /* USER CODE END 3 */
 }

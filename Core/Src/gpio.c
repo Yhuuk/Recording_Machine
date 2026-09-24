@@ -38,8 +38,6 @@
         * Output
         * EVENT_OUT
         * EXTI
-     PB3   ------> SPI1_SCK
-     PB5   ------> SPI1_MOSI
 */
 void MX_GPIO_Init(void)
 {
@@ -56,7 +54,8 @@ void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(Yellow_LED_GPIO_Port, Yellow_LED_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOB, AMOLED_CS_Pin|AMOLED_RS_Pin|AMOLED_RESET_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOB, OLED_SCL_Pin|OLED_SDA_Pin|AMOLED_CS_Pin|AMOLED_RS_Pin
+                          |AMOLED_RESET_Pin, GPIO_PIN_SET);
 
   /*Configure GPIO pin : Yellow_LED_Pin */
   GPIO_InitStruct.Pin = Yellow_LED_Pin;
@@ -65,12 +64,11 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(Yellow_LED_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pins : PB3 PB5 */
-  GPIO_InitStruct.Pin = GPIO_PIN_3|GPIO_PIN_5;
-  GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
-  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-  GPIO_InitStruct.Alternate = GPIO_AF5_SPI1;
+  /*Configure GPIO pins : OLED_SCL_Pin OLED_SDA_Pin */
+  GPIO_InitStruct.Pin = OLED_SCL_Pin|OLED_SDA_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_OD;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pins : AMOLED_CS_Pin AMOLED_RS_Pin AMOLED_RESET_Pin */
