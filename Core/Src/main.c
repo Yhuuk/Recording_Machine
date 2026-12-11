@@ -18,11 +18,15 @@
 /* USER CODE END Header */
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
+#include "adc.h"
+#include "dma.h"
 #include "spi.h"
+#include "tim.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "microphone_input.h"
 #include "oled.h"
 #include "stm32f4xx_hal_gpio.h"
 
@@ -68,7 +72,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-  uint32_t heartbeat = 0U;
+  MicrophoneInput_State last_capture_state = MICROPHONE_INPUT_IDLE;
 
   /* USER CODE END 1 */
 
@@ -90,17 +94,16 @@ int main(void)
 
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
+  MX_DMA_Init();
   MX_SPI1_Init();
+  MX_ADC1_Init();
+  MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
 
   OLED_Init();
 
-  OLED_ShowString(1U, 1U, "OLED I2C OK");
-  OLED_ShowString(2U, 1U, "SCL:PB0");
-  OLED_ShowString(3U, 1U, "SDA:PB1");
-  OLED_ShowString(4U, 1U, "RUN:");
-
   HAL_GPIO_WritePin(Yellow_LED_GPIO_Port,Yellow_LED_Pin,GPIO_PIN_RESET);
+  (void)MicrophoneInput_Start();
 
   /* USER CODE END 2 */
 
@@ -111,10 +114,44 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // HAL_GPIO_TogglePin(Yellow_LED_GPIO_Port, Yellow_LED_Pin);
-    OLED_ShowNum(4U, 5U, heartbeat, 6U);
-    ++heartbeat;
-    HAL_Delay(1000U);
+    MicrophoneInput_State capture_state = MicrophoneInput_Poll();
+    if (capture_state == last_capture_state)
+    {
+      continue;
+    }
+
+    last_capture_state = capture_state;
+    if (capture_state == MICROPHONE_INPUT_RECORDING)
+    {
+      OLED_ShowString(1U, 1U, "MIC: RECORDING");
+    }
+    else if (capture_state == MICROPHONE_INPUT_COMPLETE)
+    {
+      const uint16_t *samples = MicrophoneInput_GetSamples();
+      uint16_t minimum = samples[0];
+      uint16_t maximum = samples[0];
+      for (uint32_t i = 1U; i < MICROPHONE_INPUT_SAMPLE_COUNT; ++i)
+      {
+        if (samples[i] < minimum)
+        {
+          minimum = samples[i];
+        }
+        if (samples[i] > maximum)
+        {
+          maximum = samples[i];
+        }
+      }
+
+      OLED_ShowString(1U, 1U, "MIC: DONE     ");
+      OLED_ShowString(2U, 1U, "SAMPLES:");
+      OLED_ShowNum(2U, 9U, MICROPHONE_INPUT_SAMPLE_COUNT, 5U);
+      OLED_ShowString(3U, 1U, "P-P:");
+      OLED_ShowNum(3U, 5U, maximum - minimum, 4U);
+    }
+    else if (capture_state == MICROPHONE_INPUT_ERROR)
+    {
+      OLED_ShowString(1U, 1U, "MIC: ERROR    ");
+    }
   }
   /* USER CODE END 3 */
 }

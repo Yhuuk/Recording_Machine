@@ -59,6 +59,8 @@ void Error_Handler(void);
 /* Private defines -----------------------------------------------------------*/
 #define Yellow_LED_Pin GPIO_PIN_13
 #define Yellow_LED_GPIO_Port GPIOC
+#define MICOUT_Pin GPIO_PIN_1
+#define MICOUT_GPIO_Port GPIOA
 #define OLED_SCL_Pin GPIO_PIN_0
 #define OLED_SCL_GPIO_Port GPIOB
 #define OLED_SDA_Pin GPIO_PIN_1
