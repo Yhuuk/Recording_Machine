@@ -37,6 +37,15 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# unicode.c includes the code page selected by ffconf.h. Avoid compiling
+# CubeMX's standalone code page a second time after regeneration.
+if(TARGET FatFs)
+    get_target_property(fatfs_sources FatFs SOURCES)
+    list(FILTER fatfs_sources EXCLUDE REGEX "/option/cc([0-9]+|sbcs)[.]c$")
+    set_property(TARGET FatFs PROPERTY SOURCES "${fatfs_sources}")
+    target_sources(FatFs PRIVATE Middlewares/Third_Party/FatFs/src/option/unicode.c)
+endif()
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
