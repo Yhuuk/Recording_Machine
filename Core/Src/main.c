@@ -30,6 +30,7 @@
 #include "microphone_input.h"
 #include "oled.h"
 #include "stm32f4xx_hal_gpio.h"
+#include "tf_card.h"
 
 /* USER CODE END Includes */
 
@@ -62,6 +63,46 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+/* 第四行留给 TF 卡，前三行继续显示麦克风采集结果。 */
+static void ShowTFCardStatus(TF_CardResult result)
+{
+  const TF_CardInfo *info = TF_Card_GetInfo();
+  const char *message;
+  switch (result)
+  {
+    case TF_CARD_OK:
+      switch (info->type)
+      {
+        case TF_CARD_SDSC_V1: message = "TF: SDSC V1 OK"; break;
+        case TF_CARD_SDSC_V2: message = "TF: SDSC V2 OK"; break;
+        case TF_CARD_SDHC:    message = "TF: SDHC OK"; break;
+        case TF_CARD_SDXC:    message = "TF: SDXC OK"; break;
+        default:              message = "TF: UNKNOWN"; break;
+      }
+      break;
+    case TF_CARD_SPI_ERROR:      message = "TF: SPI ERROR"; break;
+    case TF_CARD_VOLTAGE_ERROR:  message = "TF: VOLT ERROR"; break;
+    case TF_CARD_INIT_TIMEOUT:   message = "TF: ACMD41 TIME"; break;
+    case TF_CARD_DATA_TIMEOUT:   message = "TF: CSD TIMEOUT"; break;
+    case TF_CARD_BAD_DATA:       message = "TF: CSD ERROR"; break;
+    default:
+      /* 命令号用十进制，R1 用十六进制。未收到响应时不能直接断定没有插卡。 */
+      OLED_ShowString(4U, 1U, "TF: CMD");
+      OLED_ShowNum(4U, 8U, info->last_command, 2U);
+      if (result == TF_CARD_NO_RESPONSE)
+      {
+        OLED_ShowString(4U, 10U, " NO R1");
+      }
+      else
+      {
+        OLED_ShowString(4U, 10U, " R1=");
+        OLED_ShowHexNum(4U, 14U, info->r1, 2U);
+      }
+      return;
+  }
+  OLED_ShowString(4U, 1U, message);
+}
 
 /* USER CODE END 0 */
 
@@ -103,6 +144,11 @@ int main(void)
   /* USER CODE BEGIN 2 */
 
   OLED_Init();
+
+  /* MX_FATFS_Init() 只注册磁盘驱动。先在录音开始前识别卡，避免等待卡就绪
+   * 占用采集时间。即使识别失败，原有的麦克风测试也会继续运行。 */
+  OLED_ShowString(4U, 1U, "TF: INIT");
+  ShowTFCardStatus(TF_Card_Init());
 
   HAL_GPIO_WritePin(Yellow_LED_GPIO_Port,Yellow_LED_Pin,GPIO_PIN_RESET);
   (void)MicrophoneInput_Start();
