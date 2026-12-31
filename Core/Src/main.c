@@ -209,6 +209,8 @@ int main(void)
     /* 录音测试结果保留 3 秒。无卡时也允许用按键独立测试 I2S 和功放。 */
     if (capture_state == MICROPHONE_INPUT_COMPLETE || capture_state == MICROPHONE_INPUT_ERROR)
     {
+      /* 已完成峰峰值统计，后续解码可以覆盖本次录音样本。 */
+      MicrophoneInput_ReleaseSamples();
       MusicBrowser_Start();
     }
   }

@@ -1,8 +1,11 @@
 #include "music_browser.h"
 
 #include "audio_test.h"
+#include "audio_player.h"
 #include "buttons.h"
+#include "fatfs.h"
 #include "file_browser.h"
+#include "mp3_decoder.h"
 #include "oled.h"
 #include "tf_card.h"
 
@@ -12,12 +15,22 @@
 #define MIC_RESULT_MS 3000U
 #define TITLE_ROWS OLED_BODY_ROWS
 #define TITLE_COLUMNS 20U
+#define PROBE_FRAMES 8U
 
 static uint32_t started_at;
 static FRESULT read_result;
-static enum { STOPPED, WAIT_MIC_RESULT, BROWSING, DETAILS, ERROR_SCREEN, NO_CARD } state;
+static enum { STOPPED, WAIT_MIC_RESULT, BROWSING, DETAILS, PLAYING, DECODING, DECODE_RESULT,
+              ERROR_SCREEN, NO_CARD } state;
 static bool testing;
 static FRESULT directory_error;
+
+static struct
+{
+  MP3Frame last;
+  uint32_t max_ms;
+  uint16_t frames;
+  uint16_t peak;
+} probe;
 
 /* 详情页按实际换行位置保存偏移。即使每行最后都空出一个半角位置也有足够空间。 */
 static size_t detail_offsets[_MAX_LFN / (TITLE_COLUMNS * TITLE_ROWS) + 2U];
@@ -275,6 +288,207 @@ static void HandleList(Button key)
   }
 }
 
+static void ShowDecodeResult(FRESULT result)
+{
+  char line[40];
+  state = DECODE_RESULT;
+  OLED_BeginFrame();
+  if (result != FR_OK || probe.frames == 0U)
+  {
+    OLED_DrawHeader(" MP3", "DECODE ERR", "");
+    if (result == FR_OK)
+    {
+      strcpy(line, "NO VALID MP3 FRAME");
+    }
+    else
+    {
+      snprintf(line, sizeof(line), "FATFS ERR %u", (unsigned)result);
+    }
+    OLED_DrawCompactLine(3U, 0U, line);
+    OLED_DrawCompactLine(6U, 0U, "OK TO RETURN");
+  }
+  else
+  {
+    const MP3Frame *last = &probe.last;
+    OLED_DrawHeader(" MP3", "DECODE OK", last->channels == 2U ? "STEREO" : "MONO");
+    snprintf(line, sizeof(line), "%lu Hz  %u kbps", (unsigned long)last->sample_rate_hz,
+             (unsigned)last->bitrate_kbps);
+    OLED_DrawCompactLine(3U, 0U, line);
+    snprintf(line, sizeof(line), "%u/ch  PCM %uB", (unsigned)last->samples_per_channel,
+             (unsigned)(last->samples_per_channel * last->channels * sizeof(int16_t)));
+    OLED_DrawCompactLine(4U, 0U, line);
+    snprintf(line, sizeof(line), "%u frames  MAX %lums", (unsigned)probe.frames,
+             (unsigned long)probe.max_ms);
+    OLED_DrawCompactLine(5U, 0U, line);
+    snprintf(line, sizeof(line), "PEAK %u  OK BACK", (unsigned)probe.peak);
+    OLED_DrawCompactLine(6U, 0U, line);
+  }
+  OLED_EndFrame();
+}
+
+static void StartDecode(void)
+{
+  memset(&probe, 0, sizeof(probe));
+  FRESULT result = FileBrowser_OpenSelected(&USERFile);
+  if (result == FR_OK)
+  {
+    result = MP3Decoder_Begin(&USERFile);
+    if (result == FR_OK)
+    {
+      state = DECODING;
+      ShowList("DECODING");
+      return;
+    }
+    (void)f_close(&USERFile);
+  }
+  ShowDecodeResult(result);
+}
+
+static void PollDecode(void)
+{
+  /* 每轮只取一帧。先验证真实 PCM 和计算耗时，暂不启动 I2S 或打开功放。 */
+  MP3Frame decoded;
+  FRESULT result;
+  MP3Status status = MP3Decoder_Next(&decoded, &result);
+  if (status == MP3_FRAME_READY)
+  {
+    probe.last = decoded;
+    probe.last.pcm = NULL;  /* 结果页只保存参数，不能持有共享区内的样本指针。 */
+    ++probe.frames;
+    if (decoded.decode_ms > probe.max_ms)
+    {
+      probe.max_ms = decoded.decode_ms;
+    }
+    for (unsigned i = 0U; i < decoded.samples_per_channel * decoded.channels; ++i)
+    {
+      int value = decoded.pcm[i];
+      unsigned magnitude = (unsigned)(value < 0 ? -value : value);
+      if (magnitude > probe.peak)
+      {
+        probe.peak = (uint16_t)magnitude;
+      }
+    }
+    if (probe.frames < PROBE_FRAMES)
+    {
+      return;
+    }
+  }
+  else if (status != MP3_END)
+  {
+    probe.frames = 0U;
+  }
+  MP3Decoder_End();
+  /* f_close 释放文件对象，优先显示读卡时的原始错误码。 */
+  FRESULT closed = f_close(&USERFile);
+  ShowDecodeResult(result != FR_OK ? result : closed);
+}
+
+static uint32_t displayed_seconds;
+
+static void ShowPlayback(bool first)
+{
+  char time[24];
+  char volume[16];
+  displayed_seconds = AudioPlayer_Seconds();
+  snprintf(time, sizeof(time), "%02lu:%02lu", (unsigned long)(displayed_seconds / 60U),
+           (unsigned long)(displayed_seconds % 60U));
+  snprintf(volume, sizeof(volume), "VOL %u/%u", (unsigned)AudioPlayer_GetLevel(),
+           AUDIO_PLAYER_MAX_LEVEL);
+  const char *label = AudioPlayer_IsPaused() ? " PAUSED" : " PLAYING";
+  if (!first)
+  {
+    /* 软件 I2C 整屏刷新耗时较长，音频运行中只更新顶部两页。 */
+    OLED_UpdateHeader(label, time, volume);
+    return;
+  }
+  OLED_BeginFrame();
+  OLED_DrawHeader(label, time, volume);
+  char rows[3][TITLE_COLUMNS + 1U];
+  const uint8_t lines = SplitTitle(Selected(), rows, 3U);
+  for (uint8_t i = 0U; i < lines; ++i)
+  {
+    OLED_DrawCompactLine(OLED_BODY_FIRST_LINE + i, 0U, rows[i]);
+  }
+  char bottom[32];
+  snprintf(bottom, sizeof(bottom), "%luHz  HOLD OK:STOP", (unsigned long)AudioPlayer_Rate());
+  OLED_DrawCompactLine(6U, 0U, bottom);
+  OLED_EndFrame();
+}
+
+static void ReturnFromPlayback(PlayerState result)
+{
+  /* 播放期间 USERFile 由播放器独占。DMA 停止且解码器归还共享区后再关闭文件。 */
+  FRESULT closed = f_close(&USERFile);
+  const char *notice = NULL;
+  if (result == PLAYER_FILE_ERROR || closed != FR_OK)
+  {
+    notice = "TF READ ERR";
+  }
+  else if (result == PLAYER_MP3_ERROR)
+  {
+    notice = "MP3 ERROR";
+  }
+  else if (result == PLAYER_I2S_ERROR)
+  {
+    notice = "I2S ERROR";
+  }
+  else if (AudioPlayer_Underruns() != 0U)
+  {
+    notice = "UNDERRUN";
+  }
+  state = BROWSING;
+  ShowList(notice);
+  Buttons_Init();
+}
+
+static void StartPlayback(void)
+{
+  if (FileBrowser_OpenSelected(&USERFile) != FR_OK)
+  {
+    ShowList("TF OPEN ERR");
+    return;
+  }
+  PlayerState result = AudioPlayer_Start(&USERFile);
+  if (result != PLAYER_RUNNING)
+  {
+    ReturnFromPlayback(result);
+    return;
+  }
+  state = PLAYING;
+  ShowPlayback(true);
+}
+
+static void PollPlayback(Button key)
+{
+  const uint8_t volume = AudioPlayer_GetLevel();
+  if (key == BUTTON_CONFIRM_LONG)
+  {
+    AudioPlayer_RequestStop();
+  }
+  else if (key == BUTTON_CONFIRM_DOUBLE)
+  {
+    AudioPlayer_TogglePause();
+  }
+  else if (key == BUTTON_UP && volume < AUDIO_PLAYER_MAX_LEVEL)
+  {
+    AudioPlayer_SetLevel(volume + 1U);
+  }
+  else if (key == BUTTON_DOWN && volume > 0U)
+  {
+    AudioPlayer_SetLevel(volume - 1U);
+  }
+  PlayerState result = AudioPlayer_Poll();
+  if (result != PLAYER_RUNNING)
+  {
+    ReturnFromPlayback(result);
+  }
+  else if (key == BUTTON_CONFIRM_DOUBLE || volume != AudioPlayer_GetLevel() ||
+           displayed_seconds != AudioPlayer_Seconds())
+  {
+    ShowPlayback(false);
+  }
+}
+
 /* 无卡时保留第四行的 TF 初始化结果，方便单独排查音频输出。 */
 static void ShowTestReady(bool error)
 {
@@ -393,10 +607,41 @@ void MusicBrowser_Poll(void)
     PollTest(key);
     return;
   }
-  /* 临时借用双击播放入口。选中目录或未插卡也能验证功放，不依赖 MP3 解码。 */
-  if (key == BUTTON_CONFIRM_DOUBLE && state != DETAILS)
+  if (state == PLAYING)
   {
-    StartTest();
+    PollPlayback(key);
+    return;
+  }
+  if (state == DECODING)
+  {
+    PollDecode();
+    return;
+  }
+  if (state == DECODE_RESULT)
+  {
+    if (key == BUTTON_CONFIRM || key == BUTTON_CONFIRM_LONG)
+    {
+      state = BROWSING;
+      ShowList(NULL);
+    }
+    return;
+  }
+  /* 列表双击播放，详情页双击保留原有的静音解码测试。 */
+  if (key == BUTTON_CONFIRM_DOUBLE)
+  {
+    const FileEntry *item = state == BROWSING ? Selected() : NULL;
+    if (state == DETAILS)
+    {
+      StartDecode();
+    }
+    else if (item != NULL && !item->folder)
+    {
+      StartPlayback();
+    }
+    else
+    {
+      StartTest();
+    }
     return;
   }
   if (key == BUTTON_NONE)

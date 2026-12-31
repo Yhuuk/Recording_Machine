@@ -261,6 +261,17 @@ void OLED_DrawHeader(const char *label, const char *top, const char *bottom)
   OLED_DrawCompactLine(2U, 62U, bottom);
 }
 
+void OLED_UpdateHeader(const char *label, const char *top, const char *bottom)
+{
+  memset(frame, 0, 2U * sizeof(frame[0]));
+  OLED_DrawHeader(label, top, bottom);
+  for (uint8_t page = 0U; page < 2U; ++page)
+  {
+    OLED_SetCursor(page, 0U);
+    OLED_WriteDataBuffer(frame[page], sizeof(frame[page]));
+  }
+}
+
 void OLED_DrawFolder(uint8_t line, uint8_t x)
 {
   /* 每一列低位在上，图标右侧留一列空白。 */

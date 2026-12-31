@@ -17,6 +17,8 @@ void OLED_ShowString(uint8_t line, uint8_t column, const char *string);
 void OLED_BeginFrame(void);
 /* 黄色区左侧放 12 像素目录名，右侧两行各显示最多 11 个半角字符。 */
 void OLED_DrawHeader(const char *label, const char *top, const char *bottom);
+/* 只重画并发送黄色区域，播放时更新计时和音量用。 */
+void OLED_UpdateHeader(const char *label, const char *top, const char *bottom);
 /* 在蓝色区指定行画一个 12×12 文件夹图标。 */
 void OLED_DrawFolder(uint8_t line, uint8_t x);
 const char *OLED_DrawCompactLine(uint8_t line, uint8_t x, const char *text);

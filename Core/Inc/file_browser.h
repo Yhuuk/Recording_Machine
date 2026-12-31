@@ -28,6 +28,8 @@ const FileEntry *FileBrowser_Item(uint32_t number);
 FRESULT FileBrowser_Move(bool down);
 FRESULT FileBrowser_Enter(void);
 FRESULT FileBrowser_Back(void);
+/* 成功后由调用者用 f_close 关闭文件。 */
+FRESULT FileBrowser_OpenSelected(FIL *file);
 FRESULT FileBrowser_ReadHead(void);
 
 #define FILE_BROWSER_MAX_DEPTH 8U

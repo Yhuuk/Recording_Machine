@@ -56,6 +56,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/microphone_input.c
     Core/Src/audio_test.c
+    Core/Src/audio_output.c
+    Core/Src/audio_player.c
+    Core/Src/audio_workspace.c
+    Core/Src/mp3_decoder.c
     Core/Src/oled.c
     Core/Src/tf_spi.c
     Core/Src/tf_card.c
@@ -64,6 +68,9 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/file_browser.c
     Core/Src/buttons.c
 )
+
+# 优化解码和 PCM 处理，避免 Debug 下逐帧解码过慢，其余业务代码仍可单步调试。
+set_source_files_properties(Core/Src/mp3_decoder.c Core/Src/audio_player.c PROPERTIES COMPILE_OPTIONS "-O2")
 
 # 字模已经生成，修改字库时让 Ninja 同步重新编译对应的汇编文件。
 set(oled_font "${CMAKE_CURRENT_SOURCE_DIR}/Assets/font12.bin")
@@ -76,6 +83,7 @@ set_source_files_properties(Core/Src/oled_font_gb.S PROPERTIES
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     Core/Inc
+    Middlewares/Third_Party/minimp3
 )
 
 # Add project symbols (macros)

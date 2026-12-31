@@ -246,7 +246,7 @@ FRESULT FileBrowser_Back(void)
   return OpenLevel(parent->cursor);
 }
 
-FRESULT FileBrowser_ReadHead(void)
+FRESULT FileBrowser_OpenSelected(FIL *file)
 {
   const FileEntry *item = FileBrowser_Item(list.current);
   if (item == NULL || item->folder)
@@ -255,12 +255,19 @@ FRESULT FileBrowser_ReadHead(void)
   }
   /* FA_READ 只打开已有文件，不会创建、改写或截断。f_open 返回后即可恢复目录路径。 */
   const size_t length = AppendName(item->name);
-  FRESULT result = f_open(&USERFile, path, FA_READ);
+  FRESULT result = f_open(file, path, FA_READ);
   path[length] = '\0';
+  return result;
+}
+
+FRESULT FileBrowser_ReadHead(void)
+{
+  FRESULT result = FileBrowser_OpenSelected(&USERFile);
   if (result != FR_OK)
   {
     return result;
   }
+  const FileEntry *item = FileBrowser_Item(list.current);
   /* 试读最多 512 字节。FR_OK 后还要核对实际字节数，空文件由界面单独提示。 */
   UINT bytes_read = 0U;
   const UINT expected = item->size < sizeof(file_head) ? (UINT)item->size : sizeof(file_head);

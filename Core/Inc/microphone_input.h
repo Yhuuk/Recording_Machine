@@ -21,7 +21,8 @@ typedef enum
 bool MicrophoneInput_Start(void);
 MicrophoneInput_State MicrophoneInput_Poll(void);
 
-/* Returns SAMPLE_COUNT raw ADC samples after completion, valid until the next start. */
+/* 采集完成后读取原始样本，重新采集或归还缓冲后失效。 */
 const uint16_t *MicrophoneInput_GetSamples(void);
+void MicrophoneInput_ReleaseSamples(void);
 
 #endif

@@ -1,6 +1,7 @@
 #include "microphone_input.h"
 
 #include "adc.h"
+#include "audio_workspace.h"
 #include "tim.h"
 
 #include <stddef.h>
@@ -13,7 +14,7 @@ _Static_assert(MICROPHONE_INPUT_SAMPLE_COUNT % DMA_BLOCK_SAMPLES == 0U,
                "The capture must end on a DMA block boundary");
 
 _Alignas(uint32_t) static uint16_t dma_samples[2U * DMA_BLOCK_SAMPLES];
-static uint16_t capture_samples[MICROPHONE_INPUT_SAMPLE_COUNT];
+static uint16_t *capture_samples;
 static volatile uint32_t captured_sample_count;
 static volatile MicrophoneInput_State capture_state = MICROPHONE_INPUT_IDLE;
 static volatile bool capture_failed;
@@ -26,6 +27,15 @@ bool MicrophoneInput_Start(void)
     return false;
   }
 
+  if (capture_samples == NULL)
+  {
+    capture_samples = AudioWorkspace_AcquireCapture();
+    if (capture_samples == NULL)
+    {
+      capture_state = MICROPHONE_INPUT_ERROR;
+      return false;
+    }
+  }
   captured_sample_count = 0U;
   capture_failed = false;
   __HAL_TIM_SET_COUNTER(&htim2, 0U);
@@ -61,7 +71,7 @@ MicrophoneInput_State MicrophoneInput_Poll(void)
 
   if (capture_state == MICROPHONE_INPUT_STOPPING)
   {
-    /* DMA shutdown can wait on the HAL tick, so finish it outside the IRQ. */
+    /* 停止 DMA 可能等待 HAL 时基，留在主循环处理。 */
     HAL_StatusTypeDef status = HAL_ADC_Stop_DMA(&hadc1);
     capture_state = (status == HAL_OK && !capture_failed &&
                      captured_sample_count == MICROPHONE_INPUT_SAMPLE_COUNT)
@@ -74,6 +84,16 @@ MicrophoneInput_State MicrophoneInput_Poll(void)
 const uint16_t *MicrophoneInput_GetSamples(void)
 {
   return capture_state == MICROPHONE_INPUT_COMPLETE ? capture_samples : NULL;
+}
+
+void MicrophoneInput_ReleaseSamples(void)
+{
+  /* 只有采集结束才允许复用，避免 DMA 回调继续向解码区复制数据。 */
+  if (capture_state == MICROPHONE_INPUT_COMPLETE || capture_state == MICROPHONE_INPUT_ERROR)
+  {
+    capture_samples = NULL;
+    AudioWorkspace_ReleaseCapture();
+  }
 }
 
 static void CopyDmaBlock(const uint16_t *samples)
