@@ -35,13 +35,14 @@
 /* Includes ------------------------------------------------------------------*/
 #include <string.h>
 #include "ff_gen_drv.h"
+#include "tf_card.h"
 
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 
 /* Private variables ---------------------------------------------------------*/
-/* Disk status */
-static volatile DSTATUS Stat = STA_NOINIT;
+_Static_assert(_MIN_SS == TF_SECTOR_SIZE && _MAX_SS == TF_SECTOR_SIZE,
+               "FatFs requires 512-byte sectors");
 
 /* USER CODE END DECL */
 
@@ -81,8 +82,16 @@ DSTATUS USER_initialize (
 )
 {
   /* USER CODE BEGIN INIT */
-    Stat = STA_NOINIT;
-    return Stat;
+  /* 本板只有 0 号盘。挂载时复用开机识别的结果，避免重复复位已经就绪的卡。 */
+  if (pdrv != 0U)
+  {
+    return STA_NOINIT;
+  }
+  if (TF_Card_GetInfo()->type == TF_CARD_UNKNOWN && TF_Card_Init() != TF_CARD_OK)
+  {
+    return STA_NOINIT;
+  }
+  return 0U;
   /* USER CODE END INIT */
 }
 
@@ -96,8 +105,8 @@ DSTATUS USER_status (
 )
 {
   /* USER CODE BEGIN STATUS */
-    Stat = STA_NOINIT;
-    return Stat;
+  /* 卡座没有独立检测信号，此处只能查询初始化状态，实际通信错误由读扇区返回。 */
+  return (pdrv == 0U && TF_Card_GetInfo()->type != TF_CARD_UNKNOWN) ? 0U : STA_NOINIT;
   /* USER CODE END STATUS */
 }
 
@@ -117,7 +126,18 @@ DRESULT USER_read (
 )
 {
   /* USER CODE BEGIN READ */
-    return RES_OK;
+  /* sector 是起始扇区号，count 是扇区数量，buff 由 FatFs 提供并接收读出的数据。 */
+  if (pdrv != 0U)
+  {
+    return RES_PARERR;
+  }
+  switch (TF_Card_ReadSectors(sector, count, buff))
+  {
+    case TF_CARD_OK:           return RES_OK;
+    case TF_CARD_NOT_READY:    return RES_NOTRDY;
+    case TF_CARD_BAD_ARGUMENT: return RES_PARERR;
+    default:                   return RES_ERROR;
+  }
   /* USER CODE END READ */
 }
 
@@ -138,8 +158,12 @@ DRESULT USER_write (
 )
 {
   /* USER CODE BEGIN WRITE */
-  /* USER CODE HERE */
-    return RES_OK;
+  /* 当前只读，拒绝写请求，不能假报写入成功。 */
+  (void)pdrv;
+  (void)buff;
+  (void)sector;
+  (void)count;
+  return RES_WRPRT;
   /* USER CODE END WRITE */
 }
 #endif /* _USE_WRITE == 1 */
@@ -159,8 +183,17 @@ DRESULT USER_ioctl (
 )
 {
   /* USER CODE BEGIN IOCTL */
-    DRESULT res = RES_ERROR;
-    return res;
+  if (USER_status(pdrv) & STA_NOINIT)
+  {
+    return RES_NOTRDY;
+  }
+  if (cmd == GET_SECTOR_SIZE && buff != NULL)
+  {
+    *(WORD *)buff = TF_SECTOR_SIZE;
+    return RES_OK;
+  }
+  /* 只读驱动没有待写入的数据需要同步。 */
+  return cmd == CTRL_SYNC ? RES_OK : RES_PARERR;
   /* USER CODE END IOCTL */
 }
 #endif /* _USE_IOCTL == 1 */

@@ -58,6 +58,17 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/oled.c
     Core/Src/tf_spi.c
     Core/Src/tf_card.c
+    Core/Src/oled_font_gb.S
+    Core/Src/music_browser.c
+    Core/Src/file_browser.c
+    Core/Src/buttons.c
+)
+
+# 字模已经生成，修改字库时让 Ninja 同步重新编译对应的汇编文件。
+set(oled_font "${CMAKE_CURRENT_SOURCE_DIR}/Assets/font12.bin")
+set_source_files_properties(Core/Src/oled_font_gb.S PROPERTIES
+    COMPILE_DEFINITIONS "OLED_FONT_FILE=\"${oled_font}\""
+    OBJECT_DEPENDS "${oled_font}"
 )
 
 # Add include paths

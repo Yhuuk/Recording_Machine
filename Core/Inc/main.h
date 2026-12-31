@@ -67,6 +67,14 @@ void Error_Handler(void);
 #define OLED_SCL_GPIO_Port GPIOB
 #define OLED_SDA_Pin GPIO_PIN_1
 #define OLED_SDA_GPIO_Port GPIOB
+#define SD_Mode_Pin GPIO_PIN_8
+#define SD_Mode_GPIO_Port GPIOA
+#define Up_Pin GPIO_PIN_9
+#define Up_GPIO_Port GPIOA
+#define Down_Pin GPIO_PIN_10
+#define Down_GPIO_Port GPIOA
+#define Confirm_Pin GPIO_PIN_11
+#define Confirm_GPIO_Port GPIOA
 #define AMOLED_CS_Pin GPIO_PIN_6
 #define AMOLED_CS_GPIO_Port GPIOB
 #define AMOLED_RS_Pin GPIO_PIN_7

@@ -10,6 +10,7 @@
 #define CMD8_SEND_IF_COND        8U
 #define CMD9_SEND_CSD            9U
 #define CMD16_SET_BLOCKLEN      16U
+#define CMD17_READ_SINGLE_BLOCK 17U
 #define ACMD41_SD_SEND_OP_COND  41U
 #define CMD55_APP_CMD           55U
 #define CMD58_READ_OCR          58U
@@ -34,7 +35,7 @@ const TF_CardInfo *TF_Card_GetInfo(void)
 }
 
 /* 开始一条命令，只读到 R1。此时 CS 仍为低，调用方读完后续内容后必须调用
- * EndCommand()，即使中途出错也要释放卡。后续读扇区可复用这对函数。 */
+ * EndCommand()，即使中途出错也要释放卡。 */
 static TF_CardResult BeginCommand(uint8_t command, uint32_t argument)
 {
   card.last_command = command;
@@ -201,7 +202,7 @@ static TF_CardResult WaitUntilReady(bool version2)
 }
 
 /* R1 之后继续给时钟，直到收到数据起始标志 0xFE。length 只包含有效数据，
- * 读 CSD 时为 16 字节，后续读单个扇区时为 512 字节。 */
+ * 读 CSD 时为 16 字节，读单个扇区时为 512 字节。 */
 static TF_CardResult ReadDataBlock(uint8_t *data, uint16_t length)
 {
   const uint32_t start = HAL_GetTick();
@@ -231,17 +232,54 @@ static TF_CardResult ReadDataBlock(uint8_t *data, uint16_t length)
   return TF_CARD_DATA_TIMEOUT;
 }
 
+/* CMD9 和 CMD17 都要在同一次片选内接收 R1 和数据块。 */
+static TF_CardResult ReadBlock(uint8_t command, uint32_t address, uint8_t *data, uint16_t length)
+{
+  TF_CardResult result = BeginCommand(command, address);
+  if (result == TF_CARD_OK)
+  {
+    result = card.r1 == R1_READY ? ReadDataBlock(data, length) : TF_CARD_BAD_RESPONSE;
+  }
+  return EndCommand(result);
+}
+
+TF_CardResult TF_Card_ReadSectors(uint32_t sector, uint32_t count, uint8_t *data)
+{
+  if (card.type == TF_CARD_UNKNOWN)
+  {
+    return TF_CARD_NOT_READY;
+  }
+
+  /* FatFs 始终传扇区号。SDSC 的 CMD17 参数是字节地址，SDHC/SDXC 直接用扇区号。
+   * 先检查整段地址，防止乘 512 或递增扇区号时溢出并绕回卡头。 */
+  const bool byte_addressed = card.type == TF_CARD_SDSC_V1 || card.type == TF_CARD_SDSC_V2;
+  const uint32_t last = byte_addressed ? UINT32_MAX / TF_SECTOR_SIZE : UINT32_MAX;
+  if (data == NULL || count == 0U || count > UINT32_MAX / TF_SECTOR_SIZE ||
+      sector > last || count - 1U > last - sector)
+  {
+    return TF_CARD_BAD_ARGUMENT;
+  }
+
+  /* 每次 CMD17 只读一块。遇到错误立即返回，不能把部分数据当作完整结果交给 FatFs。 */
+  for (uint32_t i = 0U; i < count; ++i)
+  {
+    const uint32_t address = byte_addressed ? (sector + i) * TF_SECTOR_SIZE : sector + i;
+    TF_CardResult result = ReadBlock(CMD17_READ_SINGLE_BLOCK, address,
+                                     data + i * TF_SECTOR_SIZE, TF_SECTOR_SIZE);
+    if (result != TF_CARD_OK)
+    {
+      return result;
+    }
+  }
+  return TF_CARD_OK;
+}
+
 static TF_CardResult IdentifyBlockCard(TF_CardType *type)
 {
   /* CMD58 对 SDHC 和 SDXC 返回相同的寻址标志。用 CMD9 读取卡的 CSD 寄存器，
    * 根据容量区分两者。这里读取的是卡自身的信息，不访问 FAT32 文件内容。 */
   uint8_t csd[16];
-  TF_CardResult result = BeginCommand(CMD9_SEND_CSD, 0U);
-  if (result == TF_CARD_OK)
-  {
-    result = card.r1 == R1_READY ? ReadDataBlock(csd, sizeof(csd)) : TF_CARD_BAD_RESPONSE;
-  }
-  result = EndCommand(result);
+  TF_CardResult result = ReadBlock(CMD9_SEND_CSD, 0U, csd, sizeof(csd));
   if (result != TF_CARD_OK)
   {
     return result;
@@ -291,7 +329,7 @@ static TF_CardResult IdentifyCard(bool version2, TF_CardType *type)
   }
 
   /* SDSC 使用字节地址。用 CMD16 把每次读写的块长度统一设为 512 字节。 */
-  result = ControlCommand(CMD16_SET_BLOCKLEN, 512U, NULL);
+  result = ControlCommand(CMD16_SET_BLOCKLEN, TF_SECTOR_SIZE, NULL);
   if (result != TF_CARD_OK)
   {
     return result;

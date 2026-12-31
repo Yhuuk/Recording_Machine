@@ -60,6 +60,9 @@ void MX_GPIO_Init(void)
   HAL_GPIO_WritePin(GPIOB, OLED_SCL_Pin|OLED_SDA_Pin|AMOLED_CS_Pin|AMOLED_RS_Pin
                           |AMOLED_RESET_Pin, GPIO_PIN_SET);
 
+  /*Configure GPIO pin Output Level */
+  HAL_GPIO_WritePin(SD_Mode_GPIO_Port, SD_Mode_Pin, GPIO_PIN_RESET);
+
   /*Configure GPIO pin : Yellow_LED_Pin */
   GPIO_InitStruct.Pin = Yellow_LED_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
@@ -67,12 +70,12 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
   HAL_GPIO_Init(Yellow_LED_GPIO_Port, &GPIO_InitStruct);
 
-  /*Configure GPIO pin : TF_CS_Pin */
-  GPIO_InitStruct.Pin = TF_CS_Pin;
+  /*Configure GPIO pins : TF_CS_Pin SD_Mode_Pin */
+  GPIO_InitStruct.Pin = TF_CS_Pin|SD_Mode_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(TF_CS_GPIO_Port, &GPIO_InitStruct);
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pins : OLED_SCL_Pin OLED_SDA_Pin */
   GPIO_InitStruct.Pin = OLED_SCL_Pin|OLED_SDA_Pin;
@@ -80,6 +83,12 @@ void MX_GPIO_Init(void)
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /*Configure GPIO pins : Up_Pin Down_Pin Confirm_Pin */
+  GPIO_InitStruct.Pin = Up_Pin|Down_Pin|Confirm_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pins : AMOLED_CS_Pin AMOLED_RS_Pin AMOLED_RESET_Pin */
   GPIO_InitStruct.Pin = AMOLED_CS_Pin|AMOLED_RS_Pin|AMOLED_RESET_Pin;

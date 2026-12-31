@@ -21,6 +21,7 @@
 #include "adc.h"
 #include "dma.h"
 #include "fatfs.h"
+#include "i2s.h"
 #include "spi.h"
 #include "tim.h"
 #include "gpio.h"
@@ -28,6 +29,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "microphone_input.h"
+#include "music_browser.h"
 #include "oled.h"
 #include "stm32f4xx_hal_gpio.h"
 #include "tf_card.h"
@@ -141,6 +143,7 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM2_Init();
   MX_FATFS_Init();
+  MX_I2S2_Init();
   /* USER CODE BEGIN 2 */
 
   OLED_Init();
@@ -148,7 +151,8 @@ int main(void)
   /* MX_FATFS_Init() 只注册磁盘驱动。先在录音开始前识别卡，避免等待卡就绪
    * 占用采集时间。即使识别失败，原有的麦克风测试也会继续运行。 */
   OLED_ShowString(4U, 1U, "TF: INIT");
-  ShowTFCardStatus(TF_Card_Init());
+  const TF_CardResult card_result = TF_Card_Init();
+  ShowTFCardStatus(card_result);
 
   HAL_GPIO_WritePin(Yellow_LED_GPIO_Port,Yellow_LED_Pin,GPIO_PIN_RESET);
   (void)MicrophoneInput_Start();
@@ -165,6 +169,7 @@ int main(void)
     MicrophoneInput_State capture_state = MicrophoneInput_Poll();
     if (capture_state == last_capture_state)
     {
+      MusicBrowser_Poll();
       continue;
     }
 
@@ -199,6 +204,13 @@ int main(void)
     else if (capture_state == MICROPHONE_INPUT_ERROR)
     {
       OLED_ShowString(1U, 1U, "MIC: ERROR    ");
+    }
+
+    /* 录音测试结果保留 3 秒，再进入 TF 卡根目录。 */
+    if (card_result == TF_CARD_OK &&
+        (capture_state == MICROPHONE_INPUT_COMPLETE || capture_state == MICROPHONE_INPUT_ERROR))
+    {
+      MusicBrowser_Start();
     }
   }
   /* USER CODE END 3 */
