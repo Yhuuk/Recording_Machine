@@ -55,6 +55,7 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     Core/Src/microphone_input.c
+    Core/Src/audio_test.c
     Core/Src/oled.c
     Core/Src/tf_spi.c
     Core/Src/tf_card.c

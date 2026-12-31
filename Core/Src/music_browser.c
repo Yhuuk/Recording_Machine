@@ -1,5 +1,6 @@
 #include "music_browser.h"
 
+#include "audio_test.h"
 #include "buttons.h"
 #include "file_browser.h"
 #include "oled.h"
@@ -14,7 +15,9 @@
 
 static uint32_t started_at;
 static FRESULT read_result;
-static enum { STOPPED, WAIT_MIC_RESULT, BROWSING, DETAILS, ERROR_SCREEN } state;
+static enum { STOPPED, WAIT_MIC_RESULT, BROWSING, DETAILS, ERROR_SCREEN, NO_CARD } state;
+static bool testing;
+static FRESULT directory_error;
 
 /* 详情页按实际换行位置保存偏移。即使每行最后都空出一个半角位置也有足够空间。 */
 static size_t detail_offsets[_MAX_LFN / (TITLE_COLUMNS * TITLE_ROWS) + 2U];
@@ -186,6 +189,7 @@ static void ShowDetails(void)
 
 static void ShowError(FRESULT result)
 {
+  directory_error = result;
   state = ERROR_SCREEN;
   OLED_Clear();
   OLED_ShowString(1U, 1U, "FATFS ERROR");
@@ -269,10 +273,84 @@ static void HandleList(Button key)
       ShowDetails();
     }
   }
-  else if (key == BUTTON_CONFIRM_DOUBLE && item != NULL && !item->folder)
+}
+
+/* 无卡时保留第四行的 TF 初始化结果，方便单独排查音频输出。 */
+static void ShowTestReady(bool error)
+{
+  OLED_ShowString(1U, 1U, error ? "I2S ERROR       " : "I2S TEST READY  ");
+  OLED_ShowString(2U, 1U, "DOUBLE OK: TONE ");
+  OLED_ShowString(3U, 1U, "500 Hz    3 SEC ");
+}
+
+static void ReturnFromTest(bool error)
+{
+  testing = false;
+  if (state == NO_CARD)
   {
-    /* 预留播放入口，当前固件不会启动解码器。 */
-    ShowList("PLAY N/A");
+    ShowTestReady(error);
+  }
+  else if (state == ERROR_SCREEN)
+  {
+    ShowError(directory_error);
+    if (error)
+    {
+      OLED_ShowString(3U, 1U, "I2S ERROR");
+    }
+  }
+  else
+  {
+    ShowList(error ? "I2S ERROR" : NULL);
+  }
+  /* 丢弃试音结束时尚未判定的单击，避免松手后误进文件夹。 */
+  Buttons_Init();
+}
+
+static void StartTest(void)
+{
+  /* 先画提示再启 DMA，试音期间只改音量数字，不读卡、不改变原光标。 */
+  OLED_ShowString(1U, 1U, "I2S TEST  500 Hz");
+  OLED_ShowString(2U, 1U, "VOL:  /4   3 SEC");
+  OLED_ShowString(3U, 1U, "UP/DN   OK: STOP");
+  if (state != NO_CARD)
+  {
+    OLED_ShowString(4U, 1U, "                ");
+  }
+  testing = AudioTest_Start();
+  if (!testing)
+  {
+    ReturnFromTest(true);
+    return;
+  }
+  OLED_ShowNum(2U, 6U, AudioTest_GetLevel(), 1U);
+}
+
+static void PollTest(Button key)
+{
+  const AudioTest_State status = AudioTest_Poll();
+  if (status != AUDIO_TEST_RUNNING)
+  {
+    ReturnFromTest(status == AUDIO_TEST_ERROR);
+    return;
+  }
+  /* 试音中按下确认键即请求停止，不必等待双击窗口结束。 */
+  if (Buttons_ConfirmPressed())
+  {
+    AudioTest_RequestStop();
+    return;
+  }
+  const uint8_t volume = AudioTest_GetLevel();
+  if (key == BUTTON_UP && volume < AUDIO_TEST_MAX_LEVEL)
+  {
+    AudioTest_SetLevel(volume + 1U);
+  }
+  else if (key == BUTTON_DOWN && volume > 0U)
+  {
+    AudioTest_SetLevel(volume - 1U);
+  }
+  if (AudioTest_GetLevel() != volume)
+  {
+    OLED_ShowNum(2U, 6U, AudioTest_GetLevel(), 1U);
   }
 }
 
@@ -294,14 +372,33 @@ void MusicBrowser_Poll(void)
     {
       return;
     }
-    OLED_Clear();
-    OLED_ShowString(1U, 1U, "READING ROOT...");
-    RefreshList(FileBrowser_Open());
+    if (TF_Card_GetInfo()->type == TF_CARD_UNKNOWN)
+    {
+      state = NO_CARD;
+      ShowTestReady(false);
+    }
+    else
+    {
+      OLED_Clear();
+      OLED_ShowString(1U, 1U, "READING ROOT...");
+      RefreshList(FileBrowser_Open());
+    }
     Buttons_Init();
     return;
   }
 
   const Button key = Buttons_Poll();
+  if (testing)
+  {
+    PollTest(key);
+    return;
+  }
+  /* 临时借用双击播放入口。选中目录或未插卡也能验证功放，不依赖 MP3 解码。 */
+  if (key == BUTTON_CONFIRM_DOUBLE && state != DETAILS)
+  {
+    StartTest();
+    return;
+  }
   if (key == BUTTON_NONE)
   {
     return;

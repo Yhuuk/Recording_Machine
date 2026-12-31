@@ -1,8 +1,6 @@
 #include "buttons.h"
 #include "main.h"
 
-#include <stdbool.h>
-
 #define DEBOUNCE_MS 20U
 #define DOUBLE_MS 300U
 #define HOLD_MS 800U
@@ -16,6 +14,11 @@ static uint32_t released_at;
 static bool blocked;
 static bool held;
 static bool pending;
+
+bool Buttons_ConfirmPressed(void)
+{
+  return !blocked && stable == Confirm_Pin;
+}
 
 /* 三个按键均为低电平有效，用引脚掩码识别同时按下的情况。 */
 static uint16_t ReadPressed(void)

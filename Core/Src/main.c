@@ -206,9 +206,8 @@ int main(void)
       OLED_ShowString(1U, 1U, "MIC: ERROR    ");
     }
 
-    /* 录音测试结果保留 3 秒，再进入 TF 卡根目录。 */
-    if (card_result == TF_CARD_OK &&
-        (capture_state == MICROPHONE_INPUT_COMPLETE || capture_state == MICROPHONE_INPUT_ERROR))
+    /* 录音测试结果保留 3 秒。无卡时也允许用按键独立测试 I2S 和功放。 */
+    if (capture_state == MICROPHONE_INPUT_COMPLETE || capture_state == MICROPHONE_INPUT_ERROR)
     {
       MusicBrowser_Start();
     }
